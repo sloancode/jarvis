@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+/* JARVIS standalone — Gemini brain, browser voice, Google APIs direct. No secrets in this file:
+   your Gemini key and Google Client ID live only in this browser's localStorage. */
+:root{color-scheme:dark;--bg:#04070b;--panel:#08111a;--ink:#d8f6ff;--dim:#7b9aa8;--c:#4fd8ff;--warm:#ffb347;--ok:#5ef2a0;--bad:#ff6b6b;--line:rgba(79,216,255,.18);--glow:var(--c);--spin:1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(ellipse at 30% 40%,#0a1d2a 0,var(--bg) 60%);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+body[data-state=listening]{--glow:var(--warm)}
+body[data-state=thinking]{--spin:4}
+body[data-state=confirm]{--glow:var(--ok)}
+.app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);min-height:100vh}
+.stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px max(4vw,16px) 28px;gap:16px;position:relative}
+.top{position:absolute;top:16px;left:max(4vw,16px);right:max(4vw,16px);display:flex;justify-content:space-between;align-items:center;font-family:'Chakra Petch',sans-serif;color:var(--dim);font-size:14px;gap:10px;flex-wrap:wrap}
+.top b{color:var(--c);font-weight:600;font-size:18px;letter-spacing:.04em}
+.top .r{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:99px}
+.pill.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+#orb{width:min(56vh,86vw,500px);aspect-ratio:1;cursor:pointer;border:0;background:none;padding:0;border-radius:50%;color:var(--glow);transition:color .4s}
+#orb:focus-visible{outline:2px solid var(--c);outline-offset:6px}
+#orb svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 18px color-mix(in srgb,var(--glow) 45%,transparent))}
+.ring{transform-origin:200px 200px;animation:spin calc(var(--d)/var(--spin)) linear infinite}
+.rev{animation-direction:reverse}
+.core{transform-origin:200px 200px;animation:breathe 4s ease-in-out infinite}
+body[data-state=speaking] .core{animation:talk .45s ease-in-out infinite alternate}
+body[data-state=listening] .core{animation:breathe 1.4s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes breathe{50%{transform:scale(1.06);opacity:.85}}
+@keyframes talk{from{transform:scale(.96)}to{transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){.ring,.core{animation:none!important}}
+#status{font-family:'Chakra Petch',sans-serif;font-size:clamp(22px,3vw,30px);font-weight:600;color:var(--glow);margin:0;text-align:center;transition:color .4s}
+#heard{min-height:1.6em;color:var(--dim);text-align:center;max-width:52ch;margin:0}
+#confirm{display:flex;gap:10px}
+#confirm .yes{background:var(--ok);color:#03140b;border-color:var(--ok);font-weight:600}
+.bar{display:flex;gap:10px;width:min(100%,620px)}
+input,select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px;height:48px;width:100%}
+.bar input{flex:1}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+button{font:500 15px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--c)}
+#mic{width:48px;flex:none;padding:0;display:grid;place-items:center}
+#mic svg{width:22px;height:22px}
+body[data-state=listening] #mic{background:var(--warm);color:#1a0e00;border-color:var(--warm)}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.row button{font-size:14px;color:var(--dim)}
+.hint{font-size:13px;color:var(--dim);margin:0;text-align:center;max-width:60ch}
+aside{border-left:1px solid var(--line);background:color-mix(in srgb,var(--panel) 70%,transparent);display:flex;flex-direction:column;max-height:100vh}
+aside header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);font-family:'Chakra Petch',sans-serif;color:var(--dim)}
+#log{flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:92%}
+.msg .who{display:block;font-family:'Chakra Petch',sans-serif;font-size:13px;color:var(--dim)}
+.msg p{margin:2px 0 0;white-space:pre-wrap}
+.msg.user{align-self:flex-end;text-align:right}
+.msg.user p{color:var(--c)}
+.msg.sys p{color:var(--dim);font-size:14px}
+.empty{color:var(--dim);font-size:14px;margin:auto 0;text-align:center}
+.overlay{position:fixed;inset:0;background:rgba(2,4,7,.94);display:grid;place-items:center;z-index:5;padding:20px;overflow-y:auto}
+.card{max-width:560px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px}
+.card h2{font-family:'Chakra Petch',sans-serif;color:var(--c);margin:0 0 4px;font-size:28px}
+.card p{color:var(--dim);margin:0 0 16px;font-size:15px}
+.card label{display:block;font-size:14px;color:var(--dim);margin:14px 0 6px}
+.card .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.card .primary{background:var(--c);color:#02121a;border:0;font-weight:600}
+.card small{display:block;color:var(--dim);font-size:13px;margin-top:6px}
+.card a{color:var(--c)}
+#boot .card{text-align:center}
+#boot h1{font-family:'Chakra Petch',sans-serif;font-size:clamp(36px,6vw,52px);line-height:1.05;margin:0 0 8px;color:var(--c);letter-spacing:.06em}
+#boot button{background:var(--c);color:#02121a;border:0;font-weight:600;padding:0 26px;min-height:50px;font-size:16px}
+[hidden]{display:none!important}
+@media(max-width:900px){.app{grid-template-columns:1fr}aside{border-left:0;border-top:1px solid var(--line);max-height:none;min-height:40vh}}
+</style>
+</head>
+<body data-state="idle">
+
+<div id="boot" class="overlay"><div class="card">
+  <h1>JARVIS</h1>
+  <p>Personal assistant for Sloan. Runs on Gemini's free tier and your browser's own voice.</p>
+  <button id="start">Initialize</button>
+</div></div>
+
+<div id="settings" class="overlay" hidden><form class="card" id="setForm">
+  <h2>Settings</h2>
+  <p>These stay in this browser only. Nothing is stored in the app's code.</p>
+  <label for="sKey">Gemini API key</label>
+  <input id="sKey" type="password" autocomplete="off" placeholder="From aistudio.google.com → Get API key">
+  <small>Free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Restrict it to this site's address in Google Cloud.</small>
+  <label for="sModel">Brain (Gemini model)</label>
+  <div style="display:flex;gap:8px"><select id="sModel"></select><button type="button" id="loadModels" style="flex:none">Load models</button></div>
+  <small id="modelNote">Load models after entering your key; JARVIS falls back automatically if one is unavailable.</small>
+  <label for="sClient">Google OAuth Client ID (for Gmail, Calendar, Drive)</label>
+  <input id="sClient" type="text" autocomplete="off" placeholder="1234…apps.googleusercontent.com">
+  <small>Optional. Without it JARVIS still talks, but can't see your email, calendar or files.</small>
+  <label for="sVoice">Voice</label>
+  <select id="sVoice"></select>
+  <label for="sQuiet">Wait after you stop talking</label>
+  <select id="sQuiet"><option value="auto">Automatic (browser decides)</option><option value="1500">1.5 seconds</option><option value="2200">2.2 seconds</option><option value="3000">3 seconds</option></select>
+  <div class="acts"><button type="button" id="testVoice">Test voice</button><button type="button" id="closeSet">Close</button><button class="primary" type="submit">Save</button></div>
+</form></div>
+
+<div class="app">
+  <main class="stage">
+    <div class="top"><b>J.A.R.V.I.S.</b><span class="r"><span id="clock"></span><span class="pill" id="gPill">Google: off</span><button type="button" id="gBtn">Connect Google</button><button type="button" id="setBtn">Settings</button></span></div>
+    <button id="orb" aria-label="Talk to JARVIS (Space)">
+      <svg viewBox="0 0 400 400" aria-hidden="true">
+        <defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".35" stop-color="currentColor" stop-opacity=".9"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient></defs>
+        <g fill="none" stroke="currentColor">
+          <circle class="ring" style="--d:60s" cx="200" cy="200" r="186" stroke-width="1" stroke-dasharray="2 7" opacity=".6"/>
+          <circle class="ring rev" style="--d:38s" cx="200" cy="200" r="168" stroke-width="6" stroke-dasharray="90 30 20 30" opacity=".55"/>
+          <circle cx="200" cy="200" r="150" stroke-width="1" opacity=".35"/>
+          <circle class="ring" style="--d:24s" cx="200" cy="200" r="136" stroke-width="14" stroke-dasharray="3 9" opacity=".45"/>
+          <circle class="ring rev" style="--d:16s" cx="200" cy="200" r="112" stroke-width="3" stroke-dasharray="140 64" opacity=".8"/>
+          <circle class="ring" style="--d:10s" cx="200" cy="200" r="96" stroke-width="1.5" stroke-dasharray="40 20 4 20" opacity=".7"/>
+        </g>
+        <g class="core"><circle cx="200" cy="200" r="78" fill="url(#g)" opacity=".55"/><circle cx="200" cy="200" r="46" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="200" cy="200" r="30" fill="url(#g)"/></g>
+      </svg>
+    </button>
+    <p id="status">Offline</p>
+    <p id="heard"></p>
+    <div id="confirm" hidden><button type="button" class="yes" id="yesBtn">Yes, do it</button><button type="button" id="noBtn">Cancel</button></div>
+    <form class="bar" id="form">
+      <input id="q" type="text" autocomplete="off" placeholder="Speak or type to JARVIS…" aria-label="Message">
+      <button id="mic" type="button" aria-label="Start or stop listening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    </form>
+    <div class="row">
+      <button type="button" class="chip">What's on my calendar today?</button>
+      <button type="button" class="chip">Any new recruiting emails?</button>
+      <button type="button" class="chip">Pep talk before my round</button>
+    </div>
+    <div class="row">
+      <button type="button" id="hands">Hands-free: on</button>
+      <button type="button" id="mute">Voice: on</button>
+    </div>
+    <p class="hint" id="hint">Click the core or press Space and just talk. JARVIS hears when you've finished. Esc stops everything.</p>
+  </main>
+  <aside>
+    <header><span>Transcript</span><button type="button" id="clear">Clear</button></header>
+    <div id="log"><p class="empty" id="empty">Nothing yet. Say hello.</p></div>
+  </aside>
+</div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const status = $('#status'), heard = $('#heard'), log = $('#log'), input = $('#q');
+const store = { get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v){ try { localStorage.setItem(k, v); } catch {} } };
+const cfg = {
+  get key(){ return store.get('jv-gkey'); }, get model(){ return store.get('jv-model'); },
+  get clientId(){ return store.get('jv-client'); }, get voice(){ return store.get('jv-voice'); },
+  get quiet(){ return store.get('jv-quiet') || 'auto'; }
+};
+const FALLBACK = ['gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-2.5-flash'];
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let convo = [], listening = false, busy = false, pending = null, muted = store.get('jv-muted') === '1';
+let handsFree = store.get('jv-handsfree') !== '0';
+let token = null, tokenExp = 0;
+
+/* ---------- UI helpers ---------- */
+function setState(s, msg){ document.body.dataset.state = s; status.textContent = msg; }
+function add(role, text){
+  $('#empty')?.remove();
+  const d = document.createElement('div'); d.className = 'msg ' + role;
+  const w = document.createElement('span'); w.className = 'who'; w.textContent = role === 'user' ? 'You' : role === 'sys' ? 'System' : 'JARVIS';
+  const p = document.createElement('p'); p.textContent = text;
+  d.append(w, p); log.append(d); log.scrollTop = log.scrollHeight; return p;
+}
+function greeting(){ const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
+function tick(){ $('#clock').textContent = new Date().toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'}); }
+tick(); setInterval(tick, 15000);
+function clip(v, n){ let s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > n ? s.slice(0, n) + ' …[truncated]' : s; }
+function paintG(){ const on = token && Date.now() < tokenExp; $('#gPill').textContent = on ? 'Google: on' : 'Google: off'; $('#gPill').classList.toggle('on', !!on); $('#gBtn').hidden = !!on; }
+
+/* ---------- Voice out (browser speechSynthesis, free) ---------- */
+let voices = [];
+function loadVoices(){
+  voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'));
+  const sel = $('#sVoice'); sel.innerHTML = '';
+  voices.forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')'; sel.append(o); });
+  sel.value = pickVoice()?.name || '';
+}
+function pickVoice(){
+  return voices.find(v => v.name === cfg.voice) || voices.find(v => v.name === 'Google UK English Male') ||
+         voices.find(v => v.lang === 'en-GB' && /male|daniel|george|arthur/i.test(v.name)) || voices.find(v => v.lang === 'en-GB') || voices[0];
+}
+if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function plain(t){ return t.replace(/[*#`_>]/g, '').replace(/https?:\S+/g, 'the link').replace(/\s+/g, ' ').trim(); }
+function speak(text, after){
+  if (muted || !('speechSynthesis' in window) || !text){ setState('idle', 'Standing by'); after?.(); return; }
+  speechSynthesis.cancel();
+  const parts = plain(text).match(/[^.!?]+[.!?]*/g) || [text];
+  const v = pickVoice(); setState('speaking', 'Speaking');
+  parts.forEach((s, i) => {
+    const u = new SpeechSynthesisUtterance(s.trim()); if (v) u.voice = v; u.rate = 1.03; u.pitch = .95;
+    if (i === parts.length - 1){
+      u.onend = () => { if (document.body.dataset.state === 'speaking'){ setState(pending ? 'confirm' : 'idle', pending ? 'Awaiting your confirmation' : 'Standing by'); after?.(); } };
+      u.onerror = u.onend;
+    }
+    speechSynthesis.speak(u);
+  });
+}
+
+/* ---------- Voice in (Web Speech recognition; ends on its own when you stop) ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, silence = null;
+function listen(){
+  if (!SR){ input.focus(); return; }
+  if (listening){ rec?.stop(); return; }
+  if (busy) return;
+  speechSynthesis.cancel();
+  let finalText = '';
+  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true;
+  rec.continuous = cfg.quiet !== 'auto';
+  const arm = () => { if (cfg.quiet === 'auto') return; clearTimeout(silence); silence = setTimeout(() => rec.stop(), +cfg.quiet); };
+  rec.onstart = () => { listening = true; setState('listening', 'Listening'); };
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){ const r = e.results[i]; if (r.isFinal) finalText += r[0].transcript + ' '; else interim += r[0].transcript; }
+    heard.textContent = (finalText + interim).trim(); arm();
+  };
+  rec.onerror = e => { if (e.error === 'not-allowed') add('sys', 'Microphone blocked. Allow it in the address bar, then click the core.'); };
+  rec.onend = () => {
+    listening = false; clearTimeout(silence);
+    const t = (finalText || heard.textContent).trim(); heard.textContent = '';
+    if (t) handle(t); else setState(pending ? 'confirm' : 'idle', pending ? 'Awaiting your confirmation' : 'Standing by');
+  };
+  try { rec.start(); } catch { listening = false; }
+}
+function relisten(){ if (handsFree && SR && !listening && !busy) setTimeout(listen, 250); }
+
+/* ---------- Google sign-in (token stays in memory only) ---------- */
+const SCOPES = ['gmail.readonly','gmail.compose','calendar.events','drive.readonly'].map(s => 'https://www.googleapis.com/auth/' + s).join(' ');
+function connectGoogle(){
+  if (!cfg.clientId){ add('sys', 'Add your Google OAuth Client ID in Settings first.'); openSettings(); return; }
+  if (!window.google?.accounts?.oauth2){ add('sys', 'Google sign-in is still loading. Try again in a moment.'); return; }
+  const tc = google.accounts.oauth2.initTokenClient({
+    client_id: cfg.clientId, scope: SCOPES,
+    callback: r => { if (r.error){ add('sys', 'Google sign-in failed: ' + r.error); return; } token = r.access_token; tokenExp = Date.now() + (+r.expires_in || 3600) * 1000; paintG(); add('sys', 'Google connected for about an hour.'); },
+    error_callback: e => add('sys', 'Google sign-in was closed or blocked (' + (e?.type || 'unknown') + ').')
+  });
+  tc.requestAccessToken();
+}
+setInterval(paintG, 30000);
+async function g(url, opts = {}){
+  if (!token || Date.now() > tokenExp) throw new Error('Google is not connected. Ask Sloan to click Connect Google.');
+  const r = await fetch(url, {...opts, headers: {...(opts.headers || {}), Authorization: 'Bearer ' + token}});
+  if (r.status === 401){ token = null; paintG(); throw new Error('Google sign-in expired. Ask Sloan to click Connect Google.'); }
+  if (!r.ok) throw new Error('Google API error ' + r.status + ': ' + (await r.text()).slice(0, 200));
+  return r;
+}
+const GM = 'https://gmail.googleapis.com/gmail/v1/users/me/', GC = 'https://www.googleapis.com/calendar/v3/calendars/primary/events', GD = 'https://www.googleapis.com/drive/v3/files';
+function b64dec(s){ const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); }
+function b64enc(s){ return btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function bodyText(p){
+  if (!p) return '';
+  if (p.mimeType === 'text/plain' && p.body?.data) return b64dec(p.body.data);
+  for (const c of p.parts || []){ const t = bodyText(c); if (t) return t; }
+  if (p.mimeType === 'text/html' && p.body?.data) return b64dec(p.body.data).replace(/<[^>]+>/g, ' ');
+  return '';
+}
+const hdr = (m, n) => m.payload?.headers?.find(h => h.name.toLowerCase() === n)?.value || '';
+const local = s => { const d = new Date(s); if (isNaN(d)) throw new Error('Bad date/time: ' + s); return d; };
+const nice = d => d.toLocaleString([], {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+
+/* ---------- Tools JARVIS can use ---------- */
+const DECLS = [
+  {name:'search_email', description:'Search Gmail with Gmail query syntax, e.g. "in:inbox is:unread newer_than:2d", "label:Recruiting", "from:coach". Returns up to 8 messages with ids.', parameters:{type:'object', properties:{query:{type:'string'}}, required:['query']}},
+  {name:'read_email', description:'Read one Gmail message in full by id from search_email.', parameters:{type:'object', properties:{id:{type:'string'}}, required:['id']}},
+  {name:'list_events', description:'List Google Calendar events between two local times, ISO format without offset like 2026-12-03T00:00:00. Defaults: now to 7 days ahead.', parameters:{type:'object', properties:{start:{type:'string'}, end:{type:'string'}, keyword:{type:'string'}}}},
+  {name:'create_event', description:'Propose adding a calendar event. Does NOT create it: Sloan must confirm by voice. Times are local ISO without offset.', parameters:{type:'object', properties:{title:{type:'string'}, start:{type:'string'}, end:{type:'string'}, location:{type:'string'}, description:{type:'string'}}, required:['title','start','end']}},
+  {name:'draft_email', description:'Propose saving an email DRAFT in Gmail (never sends). Sloan must confirm by voice. Only use addresses Sloan said or that came from read_email.', parameters:{type:'object', properties:{to:{type:'string'}, subject:{type:'string'}, body:{type:'string'}}, required:['to','subject','body']}},
+  {name:'search_drive', description:'Search Google Drive with Drive query syntax, e.g. "name contains \'recruiting\'" or "fullText contains \'Medinah\'". Returns files with ids.', parameters:{type:'object', properties:{query:{type:'string'}}, required:['query']}},
+  {name:'read_drive_file', description:'Read a Drive file\'s text by id (Docs, Sheets as CSV, Slides, text files).', parameters:{type:'object', properties:{id:{type:'string'}}, required:['id']}}
+];
+const TOOLS = {
+  async search_email({query}){
+    setState('thinking', 'Checking Gmail');
+    const r = await (await g(GM + 'messages?maxResults=8&q=' + encodeURIComponent(query))).json();
+    const out = [];
+    for (const m of r.messages || []){
+      const d = await (await g(GM + 'messages/' + m.id + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date')).json();
+      out.push({id: d.id, from: hdr(d, 'from'), subject: hdr(d, 'subject'), date: hdr(d, 'date'), unread: (d.labelIds || []).includes('UNREAD'), snippet: d.snippet});
+    }
+    return out.length ? out : 'No messages matched.';
+  },
+  async read_email({id}){
+    setState('thinking', 'Reading email');
+    const d = await (await g(GM + 'messages/' + encodeURIComponent(id) + '?format=full')).json();
+    return {from: hdr(d, 'from'), to: hdr(d, 'to'), subject: hdr(d, 'subject'), date: hdr(d, 'date'), body: clip(bodyText(d.payload).replace(/\s+\n/g, '\n'), 6000)};
+  },
+  async list_events({start, end, keyword}){
+    setState('thinking', 'Checking calendar');
+    const s = start ? local(start) : new Date(), e = end ? local(end) : new Date(s.getTime() + 7 * 864e5);
+    let u = GC + '?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=' + encodeURIComponent(s.toISOString()) + '&timeMax=' + encodeURIComponent(e.toISOString());
+    if (keyword) u += '&q=' + encodeURIComponent(keyword);
+    const r = await (await g(u)).json();
+    const items = (r.items || []).map(ev => ({title: ev.summary || '(no title)', start: ev.start?.dateTime ? nice(new Date(ev.start.dateTime)) : ev.start?.date + ' (all day)', end: ev.end?.dateTime ? nice(new Date(ev.end.dateTime)) : '', location: ev.location || ''}));
+    return items.length ? items : 'No events in that window.';
+  },
+  async create_event(a){
+    const s = local(a.start), e = local(a.end);
+    if (e <= s) throw new Error('End time must be after start time.');
+    return propose('event', a, 'Add "' + a.title + '" on ' + nice(s) + ' to ' + e.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) + (a.location ? ' at ' + a.location : '') + ' to your calendar?');
+  },
+  async draft_email(a){
+    if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(a.to.trim())) throw new Error('That email address looks invalid: ' + a.to);
+    return propose('draft', a, 'Save a draft to ' + a.to + ', subject "' + a.subject + '"? It will not be sent.');
+  },
+  async search_drive({query}){
+    setState('thinking', 'Searching Drive');
+    const r = await (await g(GD + '?pageSize=8&fields=files(id,name,mimeType,modifiedTime)&q=' + encodeURIComponent(query + ' and trashed = false'))).json();
+    return (r.files || []).length ? r.files : 'No files matched.';
+  },
+  async read_drive_file({id}){
+    setState('thinking', 'Reading file');
+    const meta = await (await g(GD + '/' + encodeURIComponent(id) + '?fields=name,mimeType')).json();
+    const ex = {'application/vnd.google-apps.document':'text/plain','application/vnd.google-apps.spreadsheet':'text/csv','application/vnd.google-apps.presentation':'text/plain'}[meta.mimeType];
+    let t;
+    if (ex) t = await (await g(GD + '/' + encodeURIComponent(id) + '/export?mimeType=' + encodeURIComponent(ex))).text();
+    else if (/^text\/|json/.test(meta.mimeType)) t = await (await g(GD + '/' + encodeURIComponent(id) + '?alt=media')).text();
+    else return 'JARVIS can\'t read ' + meta.mimeType + ' files yet: ' + meta.name;
+    return {name: meta.name, content: clip(t, 8000)};
+  }
+};
+function propose(kind, args, summary){
+  pending = {kind, args, summary};
+  $('#confirm').hidden = false;
+  return {status: 'awaiting_confirmation', summary, instruction: 'Nothing has been done yet. Read this summary to Sloan in one sentence and ask him to say yes to confirm or no to cancel.'};
+}
+async function execute(p){
+  if (p.kind === 'event'){
+    const s = local(p.args.start), e = local(p.args.end);
+    const dup = await (await g(GC + '?singleEvents=true&timeMin=' + encodeURIComponent(s.toISOString()) + '&timeMax=' + encodeURIComponent(e.toISOString()) + '&q=' + encodeURIComponent(p.args.title))).json();
+    if ((dup.items || []).some(x => (x.summary || '').toLowerCase() === p.args.title.toLowerCase())) return 'That event is already on your calendar, so I left it alone.';
+    await g(GC, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({summary: p.args.title, location: p.args.location || undefined, description: p.args.description || undefined, start:{dateTime: s.toISOString(), timeZone: TZ}, end:{dateTime: e.toISOString(), timeZone: TZ}})});
+    return 'Done. "' + p.args.title + '" is on your calendar for ' + nice(s) + '.';
+  }
+  const raw = 'To: ' + p.args.to.trim() + '\r\nSubject: ' + p.args.subject + '\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\n' + p.args.body;
+  await g(GM + 'drafts', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message:{raw: b64enc(raw)}})});
+  return 'Draft saved in Gmail. Review it there and hit send when you\'re ready.';
+}
+
+/* ---------- Gemini brain ---------- */
+function sysPrompt(){
+  return `You are JARVIS, the personal AI assistant of Sloan Voytek.
+Personality: calm, quick-witted, dryly funny, loyal and highly competent, with the polish of a British butler. Address him as Sloan, or now and then "sir".
+Replies are spoken aloud: one to three sentences unless he asks for detail. No markdown, lists, emoji or URLs. Say numbers and times naturally.
+Context: Sloan is a competitive golfer (home course Medinah Country Club, swing coach Sean McLeod) aiming for college golf then a pro career. He also builds software.
+Now: ${new Date().toLocaleString()} (${TZ}). Use local ISO times without offset in tool calls.
+Tools: use them for anything about his email, calendar or Drive and answer only from what they return. Summarise for the ear; never read out ids or long addresses.
+Actions: create_event and draft_email only PROPOSE. After proposing, read the summary and ask for a yes. Never say an action is done unless a later message confirms it. You can never send email or delete anything.
+If a tool errors (for example Google not connected), say so plainly and briefly. Never invent emails, events or facts.`;
+}
+async function callGemini(contents){
+  const models = [...new Set([cfg.model, ...FALLBACK].filter(Boolean))];
+  let last = '';
+  for (const m of models){
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+      method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key': cfg.key},
+      body: JSON.stringify({systemInstruction:{parts:[{text: sysPrompt()}]}, contents, tools:[{functionDeclarations: DECLS}]})
+    });
+    if (r.ok){ if (m !== cfg.model) store.set('jv-model', m); return r.json(); }
+    const t = await r.text(); last = r.status + ' ' + t.slice(0, 160);
+    if (r.status === 400 && /API key/i.test(t)) throw new Error('Your Gemini API key was rejected. Check it in Settings.');
+    if (r.status === 403) throw new Error('Gemini refused the key (403). Check the key and its website restrictions.');
+    if (![404, 429, 503].includes(r.status) && !(r.status === 400 && /not found|not supported/i.test(t))) throw new Error('Gemini error ' + last);
+  }
+  throw new Error(/429/.test(last) ? 'I\'ve hit today\'s free Gemini limit. It resets at midnight Pacific.' : 'No Gemini model answered: ' + last);
+}
+function window_(){
+  let c = convo.slice(-30);
+  while (c.length && !(c[0].role === 'user' && c[0].parts?.[0]?.text != null)) c = c.slice(1);
+  return c;
+}
+async function think(text){
+  convo.push({role:'user', parts:[{text}]});
+  for (let step = 0; step < 6; step++){
+    const data = await callGemini(window_());
+    const content = data.candidates?.[0]?.content;
+    if (!content?.parts) throw new Error('Gemini returned no answer (' + (data.candidates?.[0]?.finishReason || data.promptFeedback?.blockReason || 'unknown') + ').');
+    content.role = 'model'; convo.push(content);
+    const calls = content.parts.filter(p => p.functionCall);
+    if (!calls.length) return content.parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+    const responses = [];
+    for (const c of calls){
+      const {name, args, id} = c.functionCall; let result;
+      try { if (!TOOLS[name]) throw new Error('Unknown tool ' + name); result = await TOOLS[name](args || {}); }
+      catch (e){ result = {error: String(e.message || e)}; }
+      responses.push({functionResponse: {...(id ? {id} : {}), name, response: {result}}});
+    }
+    convo.push({role:'user', parts: responses});
+  }
+  return 'That took more steps than I would like, sir. Could you ask it a simpler way?';
+}
+
+/* ---------- Turn handling ---------- */
+const YES = /^\s*(yes|yeah|yep|yup|sure|confirm|do it|go ahead|please do|affirmative|correct)\b/i;
+const NO = /^\s*(no|nope|cancel|stop|don't|do not|never mind|nevermind|negative)\b/i;
+async function handle(text){
+  text = text.trim(); if (!text || busy) return;
+  add('user', text);
+  if (pending){
+    const p = pending;
+    if (YES.test(text)){ pending = null; $('#confirm').hidden = true; return runAction(p); }
+    if (NO.test(text)){ pending = null; $('#confirm').hidden = true; convo.push({role:'user', parts:[{text}]}, {role:'model', parts:[{text:'Cancelled.'}]}); add('jarvis', 'Cancelled. Nothing was changed.'); speak('Cancelled. Nothing was changed.', relisten); return; }
+    pending = null; $('#confirm').hidden = true;
+  }
+  if (!cfg.key){ add('jarvis', 'I need a Gemini API key before I can think. Opening Settings.'); openSettings(); return; }
+  busy = true; setState('thinking', 'Processing');
+  const p = add('jarvis', '…');
+  try { const out = await think(text) || 'My apologies, I lost that thought.'; p.textContent = out; busy = false; speak(out, relisten); }
+  catch (e){ convo.pop(); p.textContent = e.message || 'Something went wrong.'; busy = false; speak(p.textContent); }
+}
+async function runAction(p){
+  busy = true; setState('thinking', 'Working on it');
+  const el = add('jarvis', '…');
+  try { const msg = await execute(p); el.textContent = msg; convo.push({role:'user', parts:[{text:'yes'}]}, {role:'model', parts:[{text: msg}]}); busy = false; speak(msg, relisten); }
+  catch (e){ el.textContent = 'That failed: ' + e.message; busy = false; speak(el.textContent); }
+}
+function stopAll(){ rec?.abort?.(); speechSynthesis.cancel(); listening = false; setState(pending ? 'confirm' : 'idle', pending ? 'Awaiting your confirmation' : 'Standing by'); }
+
+/* ---------- Settings ---------- */
+function openSettings(){
+  $('#sKey').value = cfg.key; $('#sClient').value = cfg.clientId; $('#sQuiet').value = cfg.quiet;
+  const sel = $('#sModel'); if (!sel.options.length) [cfg.model, ...FALLBACK].filter(Boolean).forEach(m => { if (![...sel.options].some(o => o.value === m)){ const o = document.createElement('option'); o.value = o.textContent = m; sel.append(o); } });
+  sel.value = cfg.model || FALLBACK[0];
+  $('#settings').hidden = false; $('#sKey').focus();
+}
+$('#loadModels').addEventListener('click', async () => {
+  const key = $('#sKey').value.trim(); if (!key){ $('#modelNote').textContent = 'Enter your key first.'; return; }
+  $('#modelNote').textContent = 'Loading…';
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:{'x-goog-api-key': key}});
+    if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 120));
+    const list = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', '')).filter(n => /flash|pro/.test(n) && !/image|tts|live|audio|transcribe|embed|omni|robotics|banana/.test(n))
+      .sort((a, b) => (parseFloat(b.match(/\d+(\.\d+)?/)?.[0]) || 0) - (parseFloat(a.match(/\d+(\.\d+)?/)?.[0]) || 0) || /pro/.test(a) - /pro/.test(b) || /lite/.test(a) - /lite/.test(b) || /preview|exp/.test(a) - /preview|exp/.test(b));
+    const sel = $('#sModel'); sel.innerHTML = ''; list.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); });
+    const best = list.find(n => /flash/.test(n) && !/lite|preview|exp/.test(n)) || list[0]; if (best) sel.value = best;
+    $('#modelNote').textContent = list.length + ' models available. Flash models are the fastest on the free tier.';
+  } catch (e){ $('#modelNote').textContent = 'Could not load models: ' + e.message; }
+});
+$('#setForm').addEventListener('submit', e => {
+  e.preventDefault();
+  store.set('jv-gkey', $('#sKey').value.trim()); store.set('jv-model', $('#sModel').value); store.set('jv-client', $('#sClient').value.trim());
+  store.set('jv-voice', $('#sVoice').value); store.set('jv-quiet', $('#sQuiet').value);
+  $('#settings').hidden = true; add('sys', 'Settings saved.');
+});
+$('#closeSet').addEventListener('click', () => { $('#settings').hidden = true; });
+$('#testVoice').addEventListener('click', () => { store.set('jv-voice', $('#sVoice').value); speak('How do I sound, Sloan?'); });
+
+/* ---------- Wiring ---------- */
+$('#orb').addEventListener('click', listen);
+$('#mic').addEventListener('click', listen);
+$('#form').addEventListener('submit', e => { e.preventDefault(); const t = input.value; input.value = ''; handle(t); });
+document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => handle(b.textContent)));
+$('#yesBtn').addEventListener('click', () => handle('yes'));
+$('#noBtn').addEventListener('click', () => handle('no'));
+$('#gBtn').addEventListener('click', connectGoogle);
+$('#setBtn').addEventListener('click', openSettings);
+$('#clear').addEventListener('click', () => { convo = []; pending = null; $('#confirm').hidden = true; log.innerHTML = '<p class="empty" id="empty">Nothing yet. Say hello.</p>'; });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ if (!$('#settings').hidden) $('#settings').hidden = true; else stopAll(); return; }
+  if (e.code === 'Space' && e.target === document.body){ e.preventDefault(); listen(); }
+});
+function paintToggles(){ $('#hands').textContent = 'Hands-free: ' + (handsFree ? 'on' : 'off'); $('#mute').textContent = 'Voice: ' + (muted ? 'off' : 'on'); }
+$('#hands').addEventListener('click', () => { handsFree = !handsFree; store.set('jv-handsfree', handsFree ? '1' : '0'); paintToggles(); });
+$('#mute').addEventListener('click', () => { muted = !muted; store.set('jv-muted', muted ? '1' : '0'); if (muted) speechSynthesis.cancel(); paintToggles(); });
+paintToggles(); paintG();
+if (!SR){ $('#mic').hidden = true; $('#hint').textContent = 'Voice input needs Chrome. You can type here.'; }
+$('#start').addEventListener('click', () => {
+  $('#boot').hidden = true; setState('idle', 'Standing by');
+  if (!cfg.key){ add('sys', 'First run: add your free Gemini API key in Settings.'); openSettings(); return; }
+  const g0 = greeting() + ', Sloan. All systems are online. What can I do for you?';
+  add('jarvis', g0); speak(g0, relisten);
+});
+}
+</script>
+</body>
+</html>
