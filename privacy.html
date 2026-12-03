@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS Privacy</title>
+<style>
+  body { margin: 0; background: #020705; color: #e4fff2; font: 16px/1.6 Inter, system-ui, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 20px; }
+  h1 { font: 600 28px/1.2 ui-monospace, monospace; letter-spacing: .1em; color: #5cffb4; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 28px 0 6px; }
+  p, li { color: #b9d8ca; }
+  a { color: #5cffb4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>JARVIS</h1>
+  <p>Privacy policy · Last updated December 3, 2026</p>
+
+  <p>JARVIS is a personal assistant built and used by Sloan Voytek. It is not offered to the public.</p>
+
+  <h2>What it accesses</h2>
+  <p>With permission granted through Google sign-in, JARVIS reads Gmail messages, Google Calendar events and Google Drive files, adds calendar events, and saves Gmail drafts. It only creates an event or draft after the user confirms out loud or with a button. It never sends email and never deletes anything.</p>
+
+  <h2>Where data goes</h2>
+  <ul>
+    <li>Data is processed in the user's own browser. Text of a request, and any results JARVIS needs to answer it, is sent to Google's Gemini API to generate the reply.</li>
+    <li>Settings, remembered facts and an encrypted sign-in session are stored in the browser's local storage on the user's device.</li>
+    <li>A small sign-in server (a Cloudflare Worker) exchanges Google sign-in codes for access tokens. It stores nothing and never sees email, calendar or file contents.</li>
+    <li>No data is sold, shared with third parties or used for advertising.</li>
+  </ul>
+
+  <h2>Google user data</h2>
+  <p>JARVIS's use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+  <h2>Removing access</h2>
+  <p>Access can be revoked at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Clearing the site's data in the browser removes everything stored locally.</p>
+
+  <h2>Contact</h2>
+  <p>sloanvoytek@gmail.com</p>
+</main>
+</body>
+</html>
