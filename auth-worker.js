@@ -5,15 +5,21 @@
 // Stateless: it stores nothing. The refresh token is encrypted (AES-GCM) with a key derived
 // from the client secret and handed back to the browser as an opaque "session" string.
 //
+// Also proxies ElevenLabs text-to-speech so the ElevenLabs key never reaches the browser.
+//
 // Required Worker settings:
 //   GOOGLE_CLIENT_SECRET  (Secret)  — from Google Cloud → Clients → Jarvis → Add secret
 // Optional:
+//   ELEVENLABS_API_KEY    (Secret)  — enables the premium voice (POST /tts)
+//   ELEVEN_MODEL          (Text)    — defaults to eleven_flash_v2_5 (fast, half the credits)
 //   GOOGLE_CLIENT_ID      (Text)    — defaults to the Jarvis web client below
 //   ALLOWED_ORIGIN        (Text)    — defaults to https://sloancode.github.io
 
 const DEFAULT_CLIENT_ID = '471211241504-vv1mb8s5v0kadllp1lgc160je94a6rro.apps.googleusercontent.com';
 const DEFAULT_ORIGIN = 'https://sloancode.github.io';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const DEFAULT_VOICE = 'onwK4e9ZLuTAKqWW03F9';   // "Daniel" — premade British voice, free-plan friendly
+const TTS_MAX_CHARS = 600;
 
 export default {
   async fetch(request, env) {
@@ -33,7 +39,7 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (request.method === 'GET' && (pathname === '/' || pathname === '/health')) {
-      return reply({ service: 'jarvis-auth', ready: !!env.GOOGLE_CLIENT_SECRET });
+      return reply({ service: 'jarvis-auth', ready: !!env.GOOGLE_CLIENT_SECRET, voice: !!env.ELEVENLABS_API_KEY });
     }
     if (request.headers.get('Origin') !== allowed) return reply({ error: 'forbidden_origin' }, 403);
     if (request.method !== 'POST') return reply({ error: 'method_not_allowed' }, 405);
@@ -64,6 +70,32 @@ export default {
         return reply({ error: reauth ? 'reauth' : (t.data.error || 'refresh_failed') }, reauth ? 401 : 502);
       }
       return reply({ access_token: t.data.access_token, expires_in: t.data.expires_in });
+    }
+
+    if (pathname === '/tts') {
+      // Only JARVIS (holding a valid sealed session) may spend voice credits.
+      try { await unseal(key, body.session); } catch { return reply({ error: 'reauth' }, 401); }
+      if (!env.ELEVENLABS_API_KEY) return reply({ error: 'voice_not_configured' }, 501);
+      const text = typeof body.text === 'string' ? body.text.trim().slice(0, TTS_MAX_CHARS) : '';
+      if (!text) return reply({ error: 'missing_text' }, 400);
+      const voice = /^[A-Za-z0-9]{10,40}$/.test(body.voice || '') ? body.voice : DEFAULT_VOICE;
+      const models = [...new Set([env.ELEVEN_MODEL || 'eleven_flash_v2_5', 'eleven_multilingual_v2'])];
+      let last = null;
+      for (const model_id of models) {
+        const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}/stream?output_format=mp3_44100_64`, {
+          method: 'POST',
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+          body: JSON.stringify({ text, model_id, voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0.15, speed: 1.0 } }),
+        });
+        if (r.ok) return new Response(r.body, { status: 200, headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+        let detail = {}; try { detail = await r.json(); } catch { /* ignore */ }
+        const status = detail?.detail?.status || detail?.detail?.code || '';
+        if (/quota|credits|limit/i.test(String(status)) || r.status === 429) return reply({ error: 'quota' }, 429);
+        if (r.status === 401) return reply({ error: 'voice_key_rejected' }, 502);
+        last = { status: r.status, detail: String(status || detail?.detail?.message || '').slice(0, 120) };
+        if (r.status !== 400 && r.status !== 422) break;   // only retry a different model on a bad-request error
+      }
+      return reply({ error: 'tts_failed', detail: last }, 502);
     }
 
     if (pathname === '/revoke') {

@@ -5,6 +5,7 @@ import { runAgent, listModels, FALLBACK, DEFAULT_MODEL, GeminiError } from './ge
 import { gauth } from './google.js';
 import { DECLARATIONS, TOOL_LABELS, createHandlers, executeProposal, TZ } from './tools.js';
 import { createViz } from './viz.js';
+import { premiumVoice, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE } from './tts.js';
 
 const $ = s => document.querySelector(s);
 
@@ -79,6 +80,8 @@ const mouth = new Mouth({
   },
 });
 mouth.onVoices = () => { if (!el.settings.hidden) fillVoices(); };
+mouth.cloud = (text, signal) => premiumVoice.speak(text, signal);
+premiumVoice.onQuota = () => log('sys', 'Premium voice credits are used up for now, so JARVIS is using the browser voice. It switches back automatically when they reset.');
 const wake = new WakeWord({
   onWake(rest) { viz.kick(0.9); if (rest.length > 2) handle(rest); else listen(); },
   onBlocked() { store.set('wake', '0'); paintToggles(); log('sys', 'The wake word needs microphone access.'); },
@@ -251,6 +254,10 @@ function openSettings() {
   fillModels([...new Set([settings.model, ...FALLBACK].filter(Boolean))]);
   $('#sModel').value = settings.model || DEFAULT_MODEL;
   fillVoices(); renderMemory();
+  $('#sEngine').value = store.get('voiceengine', 'eleven');
+  const ev = $('#sEleven'); ev.innerHTML = '';
+  for (const v of ELEVEN_VOICES) { const o = document.createElement('option'); o.value = v.id; o.textContent = v.name; ev.append(o); }
+  ev.value = store.get('elvoice') || DEFAULT_ELEVEN_VOICE;
   el.settings.hidden = false; (settings.key ? $('#sModel') : $('#sKey')).focus();
 }
 $('#loadModels').addEventListener('click', async () => {
@@ -270,6 +277,7 @@ $('#setForm').addEventListener('submit', e => {
   store.set('gkey', $('#sKey').value.trim()); store.set('client', $('#sClient').value.trim());
   store.set('model', $('#sModel').value); store.set('voice', $('#sVoice').value);
   store.set('rate', $('#sRate').value); store.set('quiet', $('#sQuiet').value);
+  store.set('voiceengine', $('#sEngine').value); store.set('elvoice', $('#sEleven').value);
   const auth = $('#sAuth').value.trim().replace(/\/+$/, ''), authChanged = auth !== store.get('authserver');
   if (auth && !/^https:\/\//.test(auth)) { $('#authNote').textContent = 'The server address must start with https://'; return; }
   store.set('authserver', auth);
@@ -280,6 +288,7 @@ $('#setForm').addEventListener('submit', e => {
 $('#closeSet').addEventListener('click', () => { el.settings.hidden = true; });
 $('#testVoice').addEventListener('click', () => {
   mouth.voiceName = $('#sVoice').value; mouth.rate = parseFloat($('#sRate').value) || 1.03; mouth.muted = false;
+  store.set('voiceengine', $('#sEngine').value); store.set('elvoice', $('#sEleven').value);
   mouth.say('Good to hear you, Sloan. How do I sound?');
 });
 
@@ -351,6 +360,6 @@ if (!speechSupported) { $('#mic').hidden = true; el.q.placeholder = 'Voice input
 requestAnimationFrame(function loop(t) {
   requestAnimationFrame(loop);
   if (phase === 'listening') viz.setLevel(mic.level());
-  else if (phase === 'speaking') viz.setLevel(0.22 + 0.4 * Math.abs(Math.sin(t / 110) * Math.sin(t / 370)));
+  else if (phase === 'speaking') viz.setLevel(mouth.level() ?? (0.22 + 0.4 * Math.abs(Math.sin(t / 110) * Math.sin(t / 370))));
   else viz.setLevel(0);
 });

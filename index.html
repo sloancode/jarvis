@@ -93,8 +93,17 @@
     <input id="sAuth" type="url" placeholder="https://jarvis-auth.<you>.workers.dev">
     <small id="authNote">After adding it, click Connect Google once.</small>
 
+    <label for="sEngine">Voice engine</label>
+    <select id="sEngine">
+      <option value="eleven">Premium (ElevenLabs), browser voice as backup</option>
+      <option value="browser">Browser voice only</option>
+    </select>
+    <label for="sEleven">Premium voice</label>
+    <select id="sEleven"></select>
+    <small>Free plan ≈ 10–20 minutes of speech a month. When it runs out, JARVIS switches to the browser voice automatically.</small>
+
     <div class="grid2">
-      <div><label for="sVoice">Voice</label><select id="sVoice"></select></div>
+      <div><label for="sVoice">Backup voice (browser)</label><select id="sVoice"></select></div>
       <div><label for="sRate">Speed</label><select id="sRate"><option value="0.92">Relaxed</option><option value="1.03">Normal</option><option value="1.15">Brisk</option></select></div>
     </div>
     <label for="sQuiet">Wait after you stop talking</label>
