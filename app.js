@@ -1,12 +1,15 @@
 // JARVIS 2.0 — wires voice, brain, tools and the neural cloud together.
 import { store, settings, memory } from './store.js';
 import { Ears, Mouth, WakeWord, MicLevel, speechSupported } from './voice.js';
-import { runAgent, listModels, FALLBACK, GeminiError } from './gemini.js';
+import { runAgent, listModels, FALLBACK, DEFAULT_MODEL, GeminiError } from './gemini.js';
 import { gauth } from './google.js';
 import { DECLARATIONS, TOOL_LABELS, createHandlers, executeProposal, TZ } from './tools.js';
 import { createViz } from './viz.js';
 
 const $ = s => document.querySelector(s);
+
+// 2.1 migration: earlier versions auto-saved whichever slow model answered last. Start fresh on the fast one.
+if (store.get('ver') !== '2.1') { store.set('model', DEFAULT_MODEL); store.set('ver', '2.1'); }
 const el = {
   status: $('#status'), you: $('#you'), reply: $('#reply'), q: $('#q'), log: $('#log'), chips: $('#chips'),
   confirm: $('#confirm'), drawer: $('#drawer'), settings: $('#settings'), boot: $('#boot'), core: $('#core'),
@@ -241,7 +244,7 @@ function openSettings() {
   $('#sQuiet').value = settings.quiet; $('#sRate').value = String(settings.rate);
   if (!$('#sRate').value) $('#sRate').value = '1.03';
   fillModels([...new Set([settings.model, ...FALLBACK].filter(Boolean))]);
-  $('#sModel').value = settings.model || FALLBACK[0];
+  $('#sModel').value = settings.model || DEFAULT_MODEL;
   fillVoices(); renderMemory();
   el.settings.hidden = false; (settings.key ? $('#sModel') : $('#sKey')).focus();
 }
@@ -253,8 +256,8 @@ $('#loadModels').addEventListener('click', async () => {
     const list = await listModels(key);
     if (!list.length) throw new Error('no text models found');
     fillModels(list);
-    $('#sModel').value = list.find(n => /flash/.test(n) && !/lite|preview|exp/.test(n)) || list[0];
-    note.textContent = `${list.length} models available. Flash models are fastest on the free tier.`;
+    $('#sModel').value = list.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : (list.find(n => /lite/.test(n)) || list[0]);
+    note.textContent = `${list.length} models available. Flash-Lite is by far the fastest; bigger models are smarter but can take much longer.`;
   } catch (e) { note.textContent = 'Could not load models: ' + e.message; }
 });
 $('#setForm').addEventListener('submit', e => {
@@ -290,11 +293,14 @@ $('#wakeBtn').addEventListener('click', () => {
 });
 
 /* ---------- Wiring ---------- */
-el.core.addEventListener('click', listen);
-$('#mic').addEventListener('click', listen);
-$('#bar').addEventListener('submit', e => { e.preventDefault(); const t = el.q.value; el.q.value = ''; mouth.cancel(); handle(t); });
-document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => handle(b.textContent)));
-$('#yesBtn').addEventListener('click', () => handle('yes'));
+// Every deliberate action doubles as a chance to keep Google signed in (browsers only allow
+// the sign-in popup right after a click or key press).
+const keepSignedIn = () => gauth.refreshIfNeeded();
+el.core.addEventListener('click', () => { keepSignedIn(); listen(); });
+$('#mic').addEventListener('click', () => { keepSignedIn(); listen(); });
+$('#bar').addEventListener('submit', e => { e.preventDefault(); keepSignedIn(); const t = el.q.value; el.q.value = ''; mouth.cancel(); handle(t); });
+document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { keepSignedIn(); handle(b.textContent); }));
+$('#yesBtn').addEventListener('click', () => { keepSignedIn(); handle('yes'); });
 $('#noBtn').addEventListener('click', () => handle('no'));
 $('#setBtn').addEventListener('click', openSettings);
 $('#logBtn').addEventListener('click', () => { el.drawer.hidden = !el.drawer.hidden; });
@@ -313,7 +319,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (typing || !booted || !el.settings.hidden) return;
-  if (e.code === 'Space') { e.preventDefault(); listen(); }
+  if (e.code === 'Space') { e.preventDefault(); keepSignedIn(); listen(); }
   else if (e.key === 't' || e.key === 'T') el.drawer.hidden = !el.drawer.hidden;
   else if (e.key === '/') { e.preventDefault(); el.q.focus(); }
 });
@@ -324,7 +330,7 @@ $('#startBtn').addEventListener('click', () => {
   applySettings(); setPhase('idle');
   if (!settings.key) { log('sys', 'First run: add your free Gemini API key in Settings.'); openSettings(); return; }
   respond(`${greeting()}, Sloan. All systems are online.`);
-  if (settings.clientId && gauth.rememberedConsent) gauth.connect().catch(() => {});
+  keepSignedIn();
 });
 
 /* ---------- Ambient loops ---------- */

@@ -13,14 +13,16 @@ export const gauth = {
   get rememberedConsent() { return store.get('gconnected') === '1'; },
   onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
-  /** Must be called from a click (opens Google's popup). */
+  /** Must be called from a click (opens Google's popup; after the first time it closes by itself). */
   connect() {
-    return new Promise((resolve, reject) => {
+    if (this._pending) return this._pending;
+    this._pending = new Promise((resolve, reject) => {
       if (!settings.clientId) return reject(new Error('Add your Google Client ID in Settings first.'));
       const oauth = window.google?.accounts?.oauth2;
       if (!oauth) return reject(new Error('Google sign-in is still loading. Try again in a moment.'));
+      const hint = store.get('gemail');
       const client = oauth.initTokenClient({
-        client_id: settings.clientId, scope: SCOPES,
+        client_id: settings.clientId, scope: SCOPES, ...(hint ? { login_hint: hint } : {}),
         callback: r => {
           if (r.error) return reject(new Error('Google sign-in failed: ' + r.error));
           token = r.access_token;
@@ -29,11 +31,24 @@ export const gauth = {
           clearTimeout(expiryTimer);
           expiryTimer = setTimeout(() => { token = null; emit(); }, expiresAt - Date.now() - 30_000);
           emit(); resolve();
+          // Remember which account, so future refreshes skip the account chooser.
+          if (!hint) this.json(GMAIL + 'profile').then(p => p.emailAddress && store.set('gemail', p.emailAddress)).catch(() => {});
         },
         error_callback: () => reject(new Error('Google sign-in was closed or blocked.')),
       });
       client.requestAccessToken(this.rememberedConsent ? { prompt: '' } : {});
-    });
+    }).finally(() => { this._pending = null; });
+    return this._pending;
+  },
+
+  /**
+   * Keeps you signed in: call from any click or key press. If the hour-long token is
+   * missing or close to expiring, it quietly refreshes (a popup flashes and closes).
+   */
+  refreshIfNeeded() {
+    if (!settings.clientId || !this.rememberedConsent) return;
+    if (this.connected && this.minutesLeft > 10) return;
+    this.connect().catch(() => {});
   },
 
   async fetch(url, opts = {}) {
