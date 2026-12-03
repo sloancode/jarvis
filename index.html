@@ -89,6 +89,10 @@
     <label for="sClient">Google Client ID <span class="opt">for Gmail, Calendar, Drive</span></label>
     <input id="sClient" type="text" placeholder="…apps.googleusercontent.com">
 
+    <label for="sAuth">Sign-in server <span class="opt">keeps you signed in to Google permanently</span></label>
+    <input id="sAuth" type="url" placeholder="https://jarvis-auth.<you>.workers.dev">
+    <small id="authNote">After adding it, click Connect Google once.</small>
+
     <div class="grid2">
       <div><label for="sVoice">Voice</label><select id="sVoice"></select></div>
       <div><label for="sRate">Speed</label><select id="sRate"><option value="0.92">Relaxed</option><option value="1.03">Normal</option><option value="1.15">Brisk</option></select></div>

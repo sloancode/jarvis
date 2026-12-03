@@ -123,7 +123,7 @@ Your words are spoken aloud: usually one to three sentences. No markdown, lists,
 About Sloan: competitive golfer (home course Medinah Country Club, swing coach Sean McLeod) working toward college golf and then a pro career. He also builds software projects.
 ${facts.length ? 'Things Sloan asked you to remember:\n- ' + facts.join('\n- ') : ''}
 Now: ${new Date().toLocaleString()} (${TZ}). Use local ISO times without offset in tool calls.
-Google: ${gauth.connected ? 'connected' : 'not connected (Gmail, Calendar and Drive tools will fail until he clicks Connect Google)'}.
+Google: ${gauth.connected || gauth.persistent ? 'connected' : 'not connected (Gmail, Calendar and Drive tools will fail until he clicks Connect Google)'}.
 Tools: use them for his email, calendar, Drive, anything current (web_search), and memory. Answer only from what tools return; never invent emails, events or facts. Summarise for the ear and never read out ids or long addresses.
 Actions: create_event and draft_email only PROPOSE. After proposing, read the summary and ask for a yes. Never claim an action is done unless the app confirms it. You cannot send email or delete anything.
 If a tool errors, say so plainly in one sentence.`;
@@ -206,17 +206,22 @@ async function act(p) {
 
 /* ---------- Google ---------- */
 function paintGoogle() {
-  const on = gauth.connected;
-  el.gBtn.classList.toggle('on', on);
-  el.gText.textContent = on ? `Google · ${gauth.minutesLeft}m` : 'Connect Google';
-  el.gBtn.title = on ? 'Connected. Click to refresh the sign-in.' : 'Connect Gmail, Calendar and Drive';
+  const on = gauth.connected, always = gauth.persistent;
+  el.gBtn.classList.toggle('on', on || always);
+  el.gText.textContent = always ? (on ? 'Google · always on' : 'Google · reconnecting') : on ? `Google · ${gauth.minutesLeft}m` : 'Connect Google';
+  el.gBtn.title = always ? 'Signed in permanently through your sign-in server.' : on ? 'Connected. Click to refresh the sign-in.' : 'Connect Gmail, Calendar and Drive';
 }
 gauth.onChange(paintGoogle);
 setInterval(paintGoogle, 30_000);
 el.gBtn.addEventListener('click', () => {
   if (!settings.clientId) { log('sys', 'Add your Google Client ID in Settings first.'); openSettings(); return; }
-  gauth.connect().then(() => log('sys', 'Google connected for about an hour.')).catch(e => log('sys', e.message));
+  if (gauth.persistent && gauth.connected) { log('sys', 'Google is connected permanently. Nothing to do.'); return; }
+  gauth.connect()
+    .then(() => log('sys', gauth.persistent ? 'Google connected permanently. You will stay signed in.' : 'Google connected for about an hour.'))
+    .catch(e => log('sys', e.message));
 });
+// Always-on mode needs no click: renew as soon as the page loads.
+gauth.refreshIfNeeded();
 
 /* ---------- Settings ---------- */
 function fillVoices() {
@@ -240,7 +245,7 @@ function renderMemory() {
   });
 }
 function openSettings() {
-  $('#sKey').value = settings.key; $('#sClient').value = settings.clientId;
+  $('#sKey').value = settings.key; $('#sClient').value = settings.clientId; $('#sAuth').value = store.get('authserver');
   $('#sQuiet').value = settings.quiet; $('#sRate').value = String(settings.rate);
   if (!$('#sRate').value) $('#sRate').value = '1.03';
   fillModels([...new Set([settings.model, ...FALLBACK].filter(Boolean))]);
@@ -265,7 +270,12 @@ $('#setForm').addEventListener('submit', e => {
   store.set('gkey', $('#sKey').value.trim()); store.set('client', $('#sClient').value.trim());
   store.set('model', $('#sModel').value); store.set('voice', $('#sVoice').value);
   store.set('rate', $('#sRate').value); store.set('quiet', $('#sQuiet').value);
-  el.settings.hidden = true; applySettings(); log('sys', 'Settings saved.');
+  const auth = $('#sAuth').value.trim().replace(/\/+$/, ''), authChanged = auth !== store.get('authserver');
+  if (auth && !/^https:\/\//.test(auth)) { $('#authNote').textContent = 'The server address must start with https://'; return; }
+  store.set('authserver', auth);
+  if (authChanged) store.set('gsession', '');
+  el.settings.hidden = true; applySettings(); paintGoogle();
+  log('sys', authChanged && auth ? 'Settings saved. Click Connect Google once to switch on always-on sign-in.' : 'Settings saved.');
 });
 $('#closeSet').addEventListener('click', () => { el.settings.hidden = true; });
 $('#testVoice').addEventListener('click', () => {
