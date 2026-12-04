@@ -3,7 +3,7 @@
 
 const STATES = {
   idle:      { h: 152, s: 85, l: 58, speed: 0.10, energy: 0.12, spread: 1.00 },
-  listening: { h: 38,  s: 95, l: 60, speed: 0.16, energy: 0.30, spread: 1.04 },
+  listening: { h: 38,  s: 95, l: 60, speed: 0.16, energy: 0.28, spread: 0.97 },
   thinking:  { h: 186, s: 90, l: 62, speed: 0.55, energy: 0.55, spread: 0.94 },
   speaking:  { h: 150, s: 95, l: 64, speed: 0.20, energy: 0.40, spread: 1.03 },
   confirm:   { h: 96,  s: 90, l: 60, speed: 0.14, energy: 0.25, spread: 1.00 },
@@ -55,10 +55,12 @@ export function createViz(canvas) {
   let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, R = 100;
   let level = 0, kick = 0, rotY = 0, last = performance.now(), raf = 0;
   const pulses = [];
+  const ripples = [];
+  let lastPeak = 0, wasLoud = false;
   let sprite = document.createElement('canvas'), spriteKey = '';
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     cx = W / 2; cy = H * (W < 720 ? 0.34 : 0.39);
@@ -73,7 +75,7 @@ export function createViz(canvas) {
     const key = `${Math.round(h)}|${Math.round(s)}|${Math.round(l)}`;
     if (key === spriteKey) return;
     spriteKey = key;
-    const n = 64; sprite.width = sprite.height = n;
+    const n = 96; sprite.width = sprite.height = n;
     const g = sprite.getContext('2d'), grd = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
     grd.addColorStop(0, `hsla(${h},${s}%,96%,1)`);
     grd.addColorStop(0.18, `hsla(${h},${s}%,${l + 10}%,0.9)`);
@@ -98,7 +100,7 @@ export function createViz(canvas) {
     for (let i = 0; i < N; i++) {
       const p = nodes[i];
       const wob = Math.sin(p.x * 2.3 + t * 0.8 * motion + p.ph) + Math.sin(p.y * 2.9 - t * 0.6 * motion) + Math.sin(p.z * 2.1 + t * 1.1 * motion);
-      const d = cur.spread * (1 + wob * 0.035 * (1 + energy * 3)) * R;
+      const d = (cur.spread + level * 0.06) * (1 + wob * 0.035 * (1 + energy * 3)) * R;
       let x = p.x * d, y = p.y * d, z = p.z * d;
       const x1 = x * cY + z * sY, z1 = -x * sY + z * cY;
       const y2 = y * cX - z1 * sX, z2 = y * sX + z1 * cX;
@@ -139,6 +141,18 @@ export function createViz(canvas) {
       ctx.drawImage(sprite, proj[o] - size / 2, proj[o + 1] - size / 2, size, size);
     }
 
+    // Ripples rolling outward with each burst of voice (or a wake-word / speech kick).
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i]; rp.t += dt / rp.life;
+      if (rp.t >= 1) { ripples.splice(i, 1); continue; }
+      const e = 1 - Math.pow(1 - rp.t, 3);
+      ctx.globalAlpha = (1 - rp.t) * rp.a;
+      ctx.strokeStyle = `hsla(${cur.h},${cur.s}%,${Math.min(85, cur.l + 12)}%,1)`;
+      ctx.lineWidth = Math.max(1, R / 180) * (1 - rp.t * 0.6);
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * (0.95 + e * 0.75), R * (0.95 + e * 0.75) * (0.92 + 0.08 * Math.cos(rotX)), 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     // Synapse pulses racing along edges.
     if (!reduce && edges.length) {
       const rate = 2 + energy * 30;
@@ -164,8 +178,15 @@ export function createViz(canvas) {
 
   return {
     setState(name) { Object.assign(target, STATES[name] || STATES.idle); },
-    setLevel(v) { level += (Math.max(0, Math.min(1, v)) - level) * 0.35; },
-    kick(amount = 0.5) { kick = Math.min(1.2, kick + amount); },
+    setLevel(v) {
+      const x = Math.max(0, Math.min(1, v));
+      level += (x - level) * 0.35;
+      // A rising edge in loudness = a new phrase or emphasis: send out a ripple.
+      const now = performance.now();
+      if (!reduce && x > 0.45 && !wasLoud && now - lastPeak > 260) { ripples.push({ t: 0, life: 1.4, a: 0.55 }); lastPeak = now; }
+      wasLoud = x > 0.3;
+    },
+    kick(amount = 0.5) { kick = Math.min(1.2, kick + amount); if (!reduce && amount >= 0.5) ripples.push({ t: 0, life: 1.8, a: 0.7 }); },
     onGeometry(fn) { geometryListeners.add(fn); fn({ cx, cy, r: R * 1.08 }); },
   };
 }

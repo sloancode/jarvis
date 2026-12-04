@@ -56,11 +56,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* Bottom dock */
 .dock { position: fixed; left: 50%; bottom: clamp(16px, 4vh, 40px); transform: translateX(-50%); width: min(760px, calc(100% - 32px)); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .status { margin: 0; font-size: 12px; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); transition: color .6s; }
+.status.flip { animation: statusIn .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes statusIn { from { opacity: 0; letter-spacing: .5em; filter: blur(3px); } to { opacity: 1; letter-spacing: .28em; filter: none; } }
 .caption { min-height: 4.4em; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; width: 100%; }
-.you { margin: 0; color: var(--dim); font-size: 15px; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reply { margin: 0; font: 300 clamp(19px, 2.4vw, 26px)/1.35 Inter, sans-serif; text-wrap: balance; max-height: 4.1em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; text-shadow: 0 0 24px rgba(0, 0, 0, .8); }
+.you { margin: 0; color: var(--dim); font-size: 15px; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity .4s; }
+body[data-phase=speaking] .you { opacity: .55; }
+/* The reply keeps its newest lines in view; older lines fade out at the top. */
+.reply {
+  margin: 0; font: 300 clamp(19px, 2.4vw, 26px)/1.38 Inter, sans-serif; text-wrap: pretty;
+  max-height: 4.2em; overflow: hidden; scrollbar-width: none;
+  text-shadow: 0 0 24px rgba(0, 0, 0, .8);
+}
+.reply.over { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.1em); mask-image: linear-gradient(to bottom, transparent 0, #000 1.1em); }
 .reply.fresh { animation: rise .5s ease-out; }
+.reply .w { animation: wordIn .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes wordIn { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: none; } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.msg b .meta { text-transform: none; letter-spacing: 0; opacity: .7; font-weight: 400; }
 
 .confirm { display: flex; gap: 10px; }
 .confirm .yes { background: var(--ok); color: #071405; border-color: var(--ok); font-weight: 600; }

@@ -17,6 +17,24 @@ export class GeminiError extends Error {
 
 let sessionModel = null;          // last model that answered well this session
 const cooldown = new Map();       // model -> time it may be tried again
+let lastActivity = 0;             // last time we talked to Gemini (keeps the connection warm)
+
+/**
+ * Measured Dec 3: the first Gemini request after a pause took 5.6 s, a warm one 0.55 s.
+ * So we send a tiny 1-token request the moment Sloan starts talking (or opens the page),
+ * and by the time he finishes speaking the line is hot.
+ */
+export function warmUp() {
+  if (!settings.key || Date.now() - lastActivity < 45_000) return;
+  lastActivity = Date.now();
+  const model = sessionModel || settings.model || DEFAULT_MODEL;
+  const generationConfig = { maxOutputTokens: 1, ...(thinkingFor(model) || {}) };
+  fetch(`${API}${model}:generateContent`, {
+    method: 'POST', keepalive: true,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.key },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig }),
+  }).catch(() => {});
+}
 
 function modelsToTry() {
   const now = Date.now();
@@ -57,7 +75,7 @@ async function withModels(method, body, signal, consume, { firstByteMs = FIRST_B
         t = await r.text();
         if (/thinking/i.test(t)) { r = await send(null); t = ''; }
       }
-      if (r.ok) { const out = await consume(r, alive); sessionModel = model; return out; }
+      if (r.ok) { const out = await consume(r, alive); sessionModel = model; lastActivity = Date.now(); return out; }
       alive();
       t = t || await r.text();
       last = `${r.status} ${t.slice(0, 160)}`;
